@@ -1,0 +1,7 @@
+# 仿真/综合运行产物（data/fixtures 仍入库）
+data/runs/
+# Python 缓存
+__pycache__/
+*.pyc
+# 由 policies/active_duty_clamp.txt 生成的口径头文件
+rtl/active_clamp.vh

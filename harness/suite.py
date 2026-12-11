@@ -93,16 +93,26 @@ def catalog_view() -> dict:
 
 
 def period_view() -> dict:
+    # 周期刻度页的可交付标记与占空对照页读同一份贴边口径，不允许各说各话
     return {
         "title": "周期刻度",
         "summary": "一圈从零数到期末再回绕",
         "lines": [
             "周期长度决定高低轮换的一圈有多长。",
             "改周期听边由策略空桩决定，题面不点名路径。",
+            f"占空越界可交付标记与占空对照页同口径：{duty_table.clamp_policy_label()}，"
+            f"越界统一贴 {duty_table.clamp_edge()} 档，带内照常可交。",
         ],
         "table": {
             "headers": ["刻度", "对外观感"],
-            "rows": [["回绕", "期末回到起点"], ["使能", "关掉则停在原地"]],
+            "rows": [
+                ["回绕", "期末回到起点"],
+                ["使能", "关掉则停在原地"],
+                [
+                    "越界可交付标记",
+                    f"{duty_table.clamp_policy_label()}·贴{duty_table.clamp_edge()}档·可交付",
+                ],
+            ],
         },
         "ok": True,
     }
@@ -110,15 +120,32 @@ def period_view() -> dict:
 
 def run_duty() -> dict:
     ok, log = _run("run_duty.sh")
+    ok_clamp, log_clamp = _run("run_clamp.sh")
+    passed = ok and ok_clamp
     return {
         "title": "占空对照",
-        "summary": "占空夹具已跑通" if ok else "占空对照未过",
-        "lines": _clean_lines(
-            log,
-            ["高电平拍数已与设定对上"] if ok else ["占空高拍数未对上设定"],
+        "summary": (
+            f"占空夹具已跑通，越界贴边按{duty_table.clamp_policy_label()}裁决"
+            if passed
+            else "占空对照未过"
         ),
-        "table": {"headers": ["设定", "说明"], "rows": duty_table.duty_rows()},
-        "ok": ok,
+        "lines": [
+            *_clean_lines(
+                log,
+                ["高电平拍数已与设定对上"] if ok else ["占空高拍数未对上设定"],
+            ),
+            *_clean_lines(
+                log_clamp,
+                [f"四组越界样本统一贴 {duty_table.clamp_edge()} 档，带内对照亮绿"]
+                if ok_clamp
+                else ["越界贴边裁决未过"],
+            ),
+        ],
+        "table": {
+            "headers": ["样本", "写入占空", "有效高拍档位", "可交付标记", "裁决"],
+            "rows": duty_table.clamp_rows(),
+        },
+        "ok": passed,
     }
 
 
@@ -236,14 +263,26 @@ def run_synth() -> dict:
 
 def run_suite() -> dict:
     ok_c, _log_c = _run("run_conj.sh")
-    ok_h, _log_h = _run("run_hooks.sh")
-    ok = ok_c and ok_h
+    ok_h, log_h = _run("run_hooks.sh")
+    # 终局并读认准同一贴边规则：钩子链里的钳位夹具必须按当前口径通过
+    clamp_green = "CLAMP_PASS" in log_h and "CLAMP_VERIFY_PASS" in log_h
+    ok = ok_c and ok_h and clamp_green
     return {
         "title": "终局并读",
-        "summary": "仿真与综合合取已过，钩子激励已核" if ok else "终局并读未齐",
+        "summary": (
+            f"仿真与综合合取已过，钩子激励已核，贴边口径={duty_table.clamp_policy_label()}"
+            if ok
+            else "终局并读未齐"
+        ),
         "lines": [
             "波形与综合合取已齐" if ok_c else "波形与综合合取未齐",
             "中途与旁路钩子已核" if ok_h else "中途与旁路钩子未核",
+            (
+                f"越界贴边认准{duty_table.clamp_policy_label()}，"
+                f"四组越界样本统一贴 {duty_table.clamp_edge()} 档"
+                if clamp_green
+                else "越界贴边钩子未接入或裁决未过，可交付标记与周期刻度页脱节"
+            ),
             wave_parse.sim_banner(),
         ],
         "table": {
@@ -251,6 +290,12 @@ def run_suite() -> dict:
             "rows": [
                 ["波形与综合合取", "通过" if ok_c else "失败"],
                 ["中途与旁路钩子", "通过" if ok_h else "失败"],
+                [
+                    "越界贴边裁决",
+                    f"通过·{duty_table.clamp_policy_label()}·贴{duty_table.clamp_edge()}档"
+                    if clamp_green
+                    else "失败",
+                ],
                 ["波形条幅", wave_parse.sim_banner()],
             ],
         },
